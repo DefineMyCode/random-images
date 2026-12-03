@@ -7,6 +7,24 @@ const port = Number(process.env.PORT) || 3000;
 const startedAt = new Date().toISOString();
 const PAGE_MAX = 85;
 const ID_PATTERN = /^\d{1,9}$/;
+const DIST = path.resolve(__dirname, "dist");
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".map": "application/json; charset=utf-8",
+};
 
 function json(res, status, body) {
   const payload = JSON.stringify(body, null, 2);
@@ -23,6 +41,35 @@ function readId(url) {
   return ID_PATTERN.test(id) ? id : null;
 }
 
+function serveStatic(res, pathname) {
+  const root = DIST;
+  let filePath = path.resolve(root, "." + pathname);
+  if (filePath !== root && !filePath.startsWith(root + path.sep)) return false;
+
+  let stat = null;
+  try {
+    stat = fs.statSync(filePath);
+  } catch (error) {
+    stat = null;
+  }
+  if (!stat || stat.isDirectory()) {
+    filePath = path.join(root, "index.html");
+    try {
+      stat = fs.statSync(filePath);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    "content-type": MIME[ext] || "application/octet-stream",
+    "cache-control": ext === ".html" ? "no-store" : "public, max-age=31536000, immutable",
+  });
+  fs.createReadStream(filePath).pipe(res);
+  return true;
+}
+
 async function loadBatch(count) {
   let lastError = new Error("no attempt made");
 
@@ -32,7 +79,7 @@ async function loadBatch(count) {
       const response = await fetch(
         "https://picsum.photos/v2/list?page=" + page + "&limit=" + count,
         {
-          headers: { "user-agent": "picsum-random-viewer/1.1" },
+          headers: { "user-agent": "picsum-random-viewer/2.0" },
           signal: AbortSignal.timeout(9000),
         }
       );
@@ -61,7 +108,7 @@ async function loadBatch(count) {
 
 async function loadPhoto(id) {
   const response = await fetch("https://picsum.photos/id/" + id + "/info", {
-    headers: { "user-agent": "picsum-random-viewer/1.1" },
+    headers: { "user-agent": "picsum-random-viewer/2.0" },
     signal: AbortSignal.timeout(9000),
   });
   if (!response.ok) throw new Error("picsum responded " + response.status);
@@ -117,7 +164,7 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const upstream = await fetch("https://picsum.photos/id/" + id + "/1600/1000", {
-        headers: { "user-agent": "picsum-random-viewer/1.1" },
+        headers: { "user-agent": "picsum-random-viewer/2.0" },
         signal: AbortSignal.timeout(20000),
       });
       if (!upstream.ok || !upstream.body) {
@@ -148,18 +195,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (url.pathname === "/" || url.pathname === "/index.html") {
-    const html = fs
-      .readFileSync(path.join(__dirname, "index.html"), "utf8")
-      .replaceAll("{{STARTED_AT}}", startedAt)
-      .replaceAll("{{NODE}}", process.version);
-    res.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-    });
-    res.end(html);
-    return;
-  }
+  if (serveStatic(res, url.pathname)) return;
 
   json(res, 404, { ok: false, error: "not_found", path: url.pathname });
 });

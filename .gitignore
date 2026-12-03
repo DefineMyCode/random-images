@@ -1,10 +1,14 @@
 # CodeArts / IDE workspace files
 .arts/
 .codeartsdoer/
+.security/
 
 # Node
 node_modules/
 npm-debug.log*
+
+# Build output
+dist/
 
 # OS
 .DS_Store
